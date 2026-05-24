@@ -17,7 +17,6 @@ import requests
 
 from config.settings import settings
 from src.processing.anchor_vwap import compute_anchor_vwap
-from src.storage.database import Database
 
 IST = pytz.timezone("Asia/Kolkata")
 DATE_FMT = "%Y-%m-%d %H:%M"
@@ -78,21 +77,31 @@ def _print_candle_response(res, candles):
         print(f"  Last  candle           : {candles[-1]}")
 
 
-def _print_indicators():
-    db = Database(settings.DB_PATH)
-    rows = db.recent_prices(limit=1500)
-    if not rows:
-        print("\n  No DB data — run main.py first to backfill.")
+def _print_indicators(api) -> None:
+    now_ist = datetime.now(IST)
+    hist_from = now_ist - timedelta(days=200)
+    hist_params = {
+        "exchange":    settings.SILVER_EXCHANGE,
+        "symboltoken": settings.SILVER_TOKEN,
+        "interval":    "FIFTEEN_MINUTE",
+        "fromdate":    hist_from.strftime(DATE_FMT),
+        "todate":      now_ist.strftime(DATE_FMT),
+    }
+    hist_resp = api.getCandleData(hist_params)
+    candles = hist_resp.get("data") or []
+
+    if not candles:
+        print("\n  No historical data — check SILVER_TOKEN in .env.")
         return
-    rows = list(reversed(rows))   # oldest → newest
+
     data = {
-        "high":   [r.high   for r in rows],
-        "low":    [r.low    for r in rows],
-        "close":  [r.close  for r in rows],
-        "volume": [r.volume for r in rows],
+        "high":   [c[2] for c in candles],
+        "low":    [c[3] for c in candles],
+        "close":  [c[4] for c in candles],
+        "volume": [c[5] for c in candles],
     }
     result = compute_anchor_vwap(data)
-    print(f"  (computed from {len(rows)} candles in local DB)")
+    print(f"  (computed from {len(candles)} candles — last 200 days, FIFTEEN_MINUTE)")
 
     print(f"\n{SEP}")
     print("  ANCHOR VWAP INDICATORS  (last bar)")
@@ -119,13 +128,13 @@ def main() -> None:
     from SmartApi import SmartConnect
 
     today = datetime.now(IST).date()
-    from_dt = IST.localize(datetime(today.year, today.month, today.day, 4, 0))
-    to_dt   = IST.localize(datetime(today.year, today.month, today.day, 4, 30))
+    from_dt = IST.localize(datetime(today.year, today.month, today.day, 9, 0))
+    to_dt   = IST.localize(datetime(today.year, today.month, today.day, 14, 50))
 
     params = {
         "exchange":    settings.SILVER_EXCHANGE,
         "symboltoken": settings.SILVER_TOKEN,
-        "interval":    "THIRTY_MINUTE",
+        "interval":    "FIFTEEN_MINUTE",
         "fromdate":    from_dt.strftime(DATE_FMT),
         "todate":      to_dt.strftime(DATE_FMT),
     }
@@ -154,7 +163,7 @@ def main() -> None:
 
     _print_candle_request(req, params)
     _print_candle_response(res, candles)
-    _print_indicators()
+    _print_indicators(api)
 
 
 if __name__ == "__main__":

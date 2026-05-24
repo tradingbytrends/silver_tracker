@@ -121,3 +121,24 @@ and converting it into Python to compute the respective highbars and lowbars val
 
 Goal:
 Implement a clean Python function/module that returns highbars and lowbars values for given input data (high, low, close, volume, etc.) and lengths.
+
+
+
+
+
+
+
+Please replace the existing `anchorVWAP` file with the new updated file.
+
+Also, for the historical data configuration:
+
+* Set the candle interval to **15 minutes**
+* Set the time range from **09:00 AM to 02:50 PM**
+
+Additionally, please ensure:
+
+* The candle data is accurate and properly mapped
+* MA1, MA2, and MA3 values are calculated correctly using actual historical data
+* All chart indicators and plotted values should match the real dataset without discrepancies
+
+Please update and verify all these changes accordingly.

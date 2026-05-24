@@ -37,7 +37,7 @@ class HistoricalFetcher:
     """Fetches historical minute-level silver candle data from Angel One."""
 
     # MCX sessions: 09:00 – 23:30 IST on weekdays
-    MAX_DAYS_PER_REQUEST = 30  # Angel One cap for ONE_MINUTE interval
+    MAX_DAYS_PER_REQUEST = 30  # Angel One cap for FIFTEEN_MINUTE interval
 
     def __init__(self, client: AngelOneClient) -> None:
         self._client = client
@@ -62,7 +62,7 @@ class HistoricalFetcher:
                 raw = self._client.get_candle_data(
                     exchange=settings.SILVER_EXCHANGE,
                     symbol_token=settings.SILVER_TOKEN,
-                    interval="ONE_MINUTE",
+                    interval="FIFTEEN_MINUTE",
                     from_date=chunk_start.strftime(DATE_FMT),
                     to_date=chunk_end.strftime(DATE_FMT),
                 )
