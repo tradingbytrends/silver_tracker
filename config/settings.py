@@ -33,6 +33,7 @@ class Settings:
 
     # Logging
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
+    DEBUG_PROCESSOR: bool = os.getenv("DEBUG_PROCESSOR", "false").lower() in ("true", "1", "yes")
 
     @classmethod
     def notification_interval_seconds(cls) -> int:

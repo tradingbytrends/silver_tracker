@@ -72,8 +72,8 @@ def process_trading_logic(df: pd.DataFrame, lengths: list = None) -> dict:
         trend = 1 if bull else (-1 if bear else 0)
 
         results[f"ma{i}"] = {
-            "top_mid":  top_mid,
             "top_high": top_high,
+            "top_mid":  top_mid,            
             "bot_mid":  bot_mid,
             "bot_low":  bot_low,
             "trend":    trend,
@@ -181,9 +181,15 @@ def compute_anchor_vwap(data: dict, lengths: list = None) -> dict:
     low    = data["low"]
     close  = data["close"]
     volume = data["volume"]
+  
     hlc3   = [(h + l + c) / 3 for h, l, c in zip(high, low, close)]
 
     out = {}
+    all_top_mid = []
+    all_top_high = []
+    all_bot_mid = []
+    all_bot_low = []
+
     for n, length in enumerate(lengths, start=1):
         prefix = f"ma{n}"
 
@@ -196,10 +202,178 @@ def compute_anchor_vwap(data: dict, lengths: list = None) -> dict:
         top_mid, top_high = _get_midas_series(hbars, hlc3, high, low, volume, is_highest=True)
         bot_mid, bot_low  = _get_midas_series(lbars, hlc3, high, low, volume, is_highest=False)
 
-        out[f"{prefix}_top_mid"]  = top_mid
-        out[f"{prefix}_top_high"] = top_high
-        out[f"{prefix}_bot_mid"]  = bot_mid
-        out[f"{prefix}_bot_low"]  = bot_low
-        out[f"{prefix}_trend"]    = _get_midas_trend(top_high, bot_low, close)
+        all_top_mid.append(top_mid)
+        all_top_high.append(top_high)
+        all_bot_mid.append(bot_mid)
+        all_bot_low.append(bot_low)
+
+    for n in range(len(lengths)):
+        prefix = f"ma{n + 1}"
+        out[f"{prefix}_top_mid"]  = all_top_mid[n]
+        out[f"{prefix}_top_high"] = all_top_high[n]
+        out[f"{prefix}_bot_mid"]  = all_bot_mid[n]
+        out[f"{prefix}_bot_low"]  = all_bot_low[n]
+        out[f"{prefix}_trend"]    = _get_midas_trend(all_top_high[n], all_bot_low[n], close)
 
     return out
+
+
+def apply_visibility(data: dict, result: dict, lengths: list = None) -> dict:
+    """
+    Apply Pine Script visibility logic to raw compute_anchor_vwap output.
+
+    Pine logic:
+        ma1_top_visible = ma1_top_high > low
+        ma1_bot_visible = ma1_bot_low < high
+        ma2_top_visible = (na(ma1_top_high) or ma1_top_high < ma2_top_high) and ma2_top_high > low
+        ma2_bot_visible = (na(ma1_bot_low) or ma1_bot_low > ma2_bot_low) and ma2_bot_low < high
+        ma3_top_visible = (na(ma2_top_high) or ma2_top_high < ma3_top_high) and ma3_top_high > low
+        ma3_bot_visible = (na(ma2_bot_low) or ma2_bot_low > ma3_bot_low) and ma3_bot_low < high
+        ma4_top_visible = (na(ma3_top_high) or ma3_top_high < ma4_top_high) and ma4_top_high > low
+        ma4_bot_visible = (na(ma3_bot_low) or ma3_bot_low > ma4_bot_low) and ma4_bot_low < high
+
+    Parameters
+    ----------
+    data    : dict with lists  high, low, close, volume (original input)
+    result  : dict returned by compute_anchor_vwap
+    lengths : lookback bar counts (default [17, 72, 305, 1292])
+
+    Returns
+    -------
+    dict with same keys as result, but top/bot values set to 0.0 when not visible
+    """
+    if lengths is None:
+        lengths = [17, 72, 305, 1292]
+
+    high = data["high"]
+    low = data["low"]
+    n_bars = len(high)
+    out = {}
+
+    for idx in range(len(lengths)):
+        prefix = f"ma{idx + 1}"
+        top_high_series = result[f"{prefix}_top_high"]
+        top_mid_series = result[f"{prefix}_top_mid"]
+        bot_low_series = result[f"{prefix}_bot_low"]
+        bot_mid_series = result[f"{prefix}_bot_mid"]
+
+        if idx == 0:
+            prev_top = [math.nan] * n_bars
+            prev_bot = [math.nan] * n_bars
+        else:
+            prev_prefix = f"ma{idx}"
+            prev_top = result[f"{prev_prefix}_top_high"]
+            prev_bot = result[f"{prev_prefix}_bot_low"]
+
+        filtered_top_mid = [0.0] * n_bars
+        filtered_top_high = [0.0] * n_bars
+        filtered_bot_mid = [0.0] * n_bars
+        filtered_bot_low = [0.0] * n_bars
+
+        for i in range(n_bars):
+            th = top_high_series[i]
+            bl = bot_low_series[i]
+            pt = prev_top[i]
+            pb = prev_bot[i]
+
+            th_nan = isinstance(th, float) and math.isnan(th)
+            bl_nan = isinstance(bl, float) and math.isnan(bl)
+            pt_nan = isinstance(pt, float) and math.isnan(pt)
+            pb_nan = isinstance(pb, float) and math.isnan(pb)
+
+            if idx == 0:
+                top_visible = (not th_nan) and th > low[i]
+                bot_visible = (not bl_nan) and bl < high[i]
+            else:
+                top_visible = ((not th_nan) and th > low[i]
+                               and (pt_nan or pt < th))
+                bot_visible = ((not bl_nan) and bl < high[i]
+                               and (pb_nan or pb > bl))
+
+            if top_visible:
+                filtered_top_mid[i] = top_mid_series[i]
+                filtered_top_high[i] = th
+            if bot_visible:
+                filtered_bot_mid[i] = bot_mid_series[i]
+                filtered_bot_low[i] = bl
+
+        out[f"{prefix}_highbars"] = result[f"{prefix}_highbars"]
+        out[f"{prefix}_lowbars"] = result[f"{prefix}_lowbars"]
+        out[f"{prefix}_top_high"] = filtered_top_high
+        out[f"{prefix}_top_mid"] = filtered_top_mid
+        out[f"{prefix}_bot_mid"] = filtered_bot_mid
+        out[f"{prefix}_bot_low"] = filtered_bot_low
+        out[f"{prefix}_trend"] = result[f"{prefix}_trend"]
+
+    return out
+
+
+def detect_patterns(visible_result: dict, variance_pct: float = 0.02, lengths: list = None) -> dict:
+    """
+    Detect sale/buy patterns when any two visible AVWAP levels converge.
+
+    Sale pattern: any two of ma1_top_high, ma2_top_high, ma3_top_high, ma4_top_high
+                  are within variance_pct of each other (last bar, non-zero).
+    Buy pattern:  any two of ma1_bot_low, ma2_bot_low, ma3_bot_low, ma4_bot_low
+                  are within variance_pct of each other (last bar, non-zero).
+
+    Parameters
+    ----------
+    visible_result : dict returned by apply_visibility
+    variance_pct   : percentage threshold for convergence (default 1.0 = 1%)
+    lengths        : lookback bar counts (default [17, 72, 305, 1292])
+
+    Returns
+    -------
+    dict with keys:
+        sale_pattern : bool
+        sale_pairs   : list of tuples (ma_x, ma_y, value_x, value_y, diff_pct)
+        buy_pattern  : bool
+        buy_pairs    : list of tuples (ma_x, ma_y, value_x, value_y, diff_pct)
+    """
+    if lengths is None:
+        lengths = [17, 72, 305, 1292]
+
+    n_levels = len(lengths)
+
+    # Get last bar values, skip zeros (not visible)
+    top_values = []
+    for i in range(1, n_levels + 1):
+        val = visible_result[f"ma{i}_top_high"][-1]
+        top_values.append((f"ma{i}", val))
+
+    bot_values = []
+    for i in range(1, n_levels + 1):
+        val = visible_result[f"ma{i}_bot_low"][-1]
+        bot_values.append((f"ma{i}", val))
+
+    sale_pairs = []
+    for i in range(len(top_values)):
+        for j in range(i + 1, len(top_values)):
+            name_a, val_a = top_values[i]
+            name_b, val_b = top_values[j]
+            if val_a == 0 or val_b == 0:
+                continue
+            avg = (val_a + val_b) / 2
+            diff_pct = abs(val_a - val_b) / avg * 100
+            if diff_pct <= variance_pct:
+                sale_pairs.append((name_a, name_b, val_a, val_b, round(diff_pct, 3)))
+
+    buy_pairs = []
+    for i in range(len(bot_values)):
+        for j in range(i + 1, len(bot_values)):
+            name_a, val_a = bot_values[i]
+            name_b, val_b = bot_values[j]
+            if val_a == 0 or val_b == 0:
+                continue
+            avg = (val_a + val_b) / 2
+            diff_pct = abs(val_a - val_b) / avg * 100
+            if diff_pct <= variance_pct:
+                buy_pairs.append((name_a, name_b, val_a, val_b, round(diff_pct, 3)))
+
+    return {
+        "sale_pattern": len(sale_pairs) > 0,
+        "sale_pairs": sale_pairs,
+        "buy_pattern": len(buy_pairs) > 0,
+        "buy_pairs": buy_pairs,
+    }

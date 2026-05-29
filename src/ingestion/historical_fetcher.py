@@ -42,7 +42,7 @@ class HistoricalFetcher:
     def __init__(self, client: AngelOneClient) -> None:
         self._client = client
 
-    def fetch_last_n_days(self, days: int = 7) -> list[dict]:
+    def fetch_last_n_days(self, days: int = 100) -> list[dict]:
         """Return parsed candle dicts for the past `days` calendar days."""
         now_ist = datetime.now(IST)
         to_dt = now_ist
@@ -77,18 +77,21 @@ class HistoricalFetcher:
         return all_candles
 
     def fetch_latest_candle(self) -> dict | None:
-        """Fetch the most recent completed 1-minute candle."""
+        """Fetch the most recent completed 15-minute candle (not the in-progress one)."""
         now_ist = datetime.now(IST)
-        from_dt = now_ist - timedelta(minutes=5)
+        from_dt = now_ist - timedelta(minutes=35)
         try:
             raw = self._client.get_candle_data(
                 exchange=settings.SILVER_EXCHANGE,
                 symbol_token=settings.SILVER_TOKEN,
-                interval="ONE_MINUTE",
+                interval="FIFTEEN_MINUTE",
                 from_date=from_dt.strftime(DATE_FMT),
                 to_date=now_ist.strftime(DATE_FMT),
             )
-            if raw:
+            if raw and len(raw) >= 2:
+                # Return second-to-last (completed) candle
+                return _parse_candle(raw[-2])
+            elif raw:
                 return _parse_candle(raw[-1])
         except Exception as exc:
             logger.error("Failed to fetch latest candle: %s", exc)

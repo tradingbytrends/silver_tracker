@@ -1,90 +1,91 @@
-from dataclasses import dataclass
-from datetime import timezone
 from typing import Optional
 
 from logzero import logger
 
+from config.settings import settings
+from src.processing.anchor_vwap import (
+    apply_visibility,
+    compute_anchor_vwap,
+    detect_patterns,
+)
 from src.storage.database import Database, MinutePrice
 
 
-@dataclass
-class PriceSummary:
-    current_price: float
-    prev_close: Optional[float]
-    change: Optional[float]
-    change_pct: Optional[float]
-    high_1h: Optional[float]
-    low_1h: Optional[float]
-    high_1d: Optional[float]
-    low_1d: Optional[float]
-    timestamp: str
-
-    def format_message(self) -> str:
-        lines = [
-            f"*Silver Price Update*",
-            f"Price: ₹{self.current_price:,.2f}",
-            f"Time : {self.timestamp} IST",
-        ]
-        if self.change is not None:
-            direction = "▲" if self.change >= 0 else "▼"
-            lines.append(
-                f"Change: {direction} ₹{abs(self.change):,.2f} ({self.change_pct:+.2f}%)"
-            )
-        if self.high_1h and self.low_1h:
-            lines.append(f"1H Range: ₹{self.low_1h:,.2f} – ₹{self.high_1h:,.2f}")
-        if self.high_1d and self.low_1d:
-            lines.append(f"Day Range: ₹{self.low_1d:,.2f} – ₹{self.high_1d:,.2f}")
-        return "\n".join(lines)
-
-
 class PriceProcessor:
-    """Derives analytics from stored minute-level data."""
+    """Runs anchor VWAP pipeline on stored candle data."""
 
     def __init__(self, db: Database) -> None:
         self._db = db
+        self._debug = settings.DEBUG_PROCESSOR
 
-    def compute_summary(self, reference_minutes_back: int = 15) -> Optional[PriceSummary]:
-        latest: Optional[MinutePrice] = self._db.latest_price()
-        if latest is None:
-            logger.warning("No price data available in database")
+    def _log(self, msg: str, *args) -> None:
+        if self._debug:
+            logger.info(msg, *args)
+
+    def _build_candle_data(self, candles: list[MinutePrice]) -> Optional[dict]:
+        if not candles:
+            return None
+        candles = sorted(candles, key=lambda c: c.timestamp)
+        data = {
+            "high": [c.high for c in candles],
+            "low": [c.low for c in candles],
+            "close": [c.close for c in candles],
+            "volume": [c.volume for c in candles],
+        }
+        self._log("[Processor] Built candle data — bars=%d", len(data["close"]))
+        for i in [-2, -1]:
+            if len(data["close"]) >= abs(i):
+                self._log(
+                    "[Processor]   candle[%d]: high=%.2f, low=%.2f, close=%.2f, volume=%.0f",
+                    i, data["high"][i], data["low"][i], data["close"][i], data["volume"][i],
+                )
+        return data
+
+    def process(self, min_bars: int = 1292) -> Optional[dict]:
+        """
+        Fetch stored candles, run anchor VWAP pipeline, return detected patterns.
+        Returns None if insufficient data.
+        """
+        self._log("[Processor] Starting process — requesting %d bars from DB", min_bars)
+
+        candles = self._db.recent_prices(limit=min_bars)
+        if not candles:
+            logger.warning("No candle data available")
             return None
 
-        recent: list[MinutePrice] = self._db.recent_prices(limit=60 * 24)  # up to 24h
-        if not recent:
+        self._log("[Processor] Fetched %d candles from DB", len(candles))
+
+        data = self._build_candle_data(candles)
+        if data is None or len(data["close"]) < 17:
+            logger.warning("Insufficient candle data (%d bars)", len(data["close"]) if data else 0)
             return None
 
-        closes = [r.close for r in recent]
-        highs = [r.high for r in recent]
-        lows = [r.low for r in recent]
+        self._log("[Processor] Running compute_anchor_vwap …")
+        result = compute_anchor_vwap(data)
+        self._log("[Processor] compute_anchor_vwap complete:")
+        # for key, val in result.items():
+        #     self._log("[Processor]   %s: last_value=%s", key, val[-1] if val else None)
 
-        # 1-hour window (last 60 candles)
-        high_1h = max(highs[:60]) if len(highs) >= 1 else None
-        low_1h = min(lows[:60]) if len(lows) >= 1 else None
+        self._log("[Processor] Running apply_visibility …")
+        visible_result = apply_visibility(data, result)
+        self._log("[Processor] apply_visibility complete")
 
-        # Full day window
-        high_1d = max(highs) if highs else None
-        low_1d = min(lows) if lows else None
+        for key, val in visible_result.items():
+            self._log("[Processor]   %s: last_value=%s", key, val[-1] if val else None)
 
-        # Price change relative to N minutes ago
-        ref = self._db.price_n_minutes_ago(reference_minutes_back)
-        change: Optional[float] = None
-        change_pct: Optional[float] = None
-        if ref and ref.close:
-            change = latest.close - ref.close
-            change_pct = (change / ref.close) * 100
-
-        import pytz
-        IST = pytz.timezone("Asia/Kolkata")
-        ts_ist = latest.timestamp.replace(tzinfo=timezone.utc).astimezone(IST)
-
-        return PriceSummary(
-            current_price=latest.close,
-            prev_close=closes[1] if len(closes) > 1 else None,
-            change=change,
-            change_pct=change_pct,
-            high_1h=high_1h,
-            low_1h=low_1h,
-            high_1d=high_1d,
-            low_1d=low_1d,
-            timestamp=ts_ist.strftime("%Y-%m-%d %H:%M"),
+        self._log("[Processor] Running detect_patterns …")
+        patterns = detect_patterns(visible_result)
+        self._log(
+            "[Processor] detect_patterns complete — sale_pattern=%s, buy_pattern=%s, sale_pairs=%d, buy_pairs=%d",
+            patterns["sale_pattern"], patterns["buy_pattern"],
+            len(patterns["sale_pairs"]), len(patterns["buy_pairs"]),
         )
+
+        if patterns["sale_pairs"]:
+            for ma_a, ma_b, val_a, val_b, diff in patterns["sale_pairs"]:
+                self._log("[Processor]   SALE: %s & %s → %.2f / %.2f (diff %.3f%%)", ma_a, ma_b, val_a, val_b, diff)
+        if patterns["buy_pairs"]:
+            for ma_a, ma_b, val_a, val_b, diff in patterns["buy_pairs"]:
+                self._log("[Processor]   BUY: %s & %s → %.2f / %.2f (diff %.3f%%)", ma_a, ma_b, val_a, val_b, diff)
+
+        return patterns

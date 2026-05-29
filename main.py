@@ -61,20 +61,15 @@ def notify_job(
     notifier: WhatsAppNotifier,
     scheduler: BlockingScheduler,
 ) -> None:
-    """Build a price summary and send a WhatsApp notification."""
+    """Run anchor VWAP pipeline and send pattern alerts via WhatsApp."""
+    logger.info("Run anchor VWAP pipeline")
     try:
-        summary = processor.compute_summary(reference_minutes_back=15)
-        if summary is None:
-            logger.warning("notify_job: no summary available yet")
+        patterns = processor.process()
+        if patterns is None:
+            logger.warning("notify_job: no patterns available yet")
             return
 
-        message = summary.format_message()
-        notifier.send(
-            message=message,
-            price=summary.current_price,
-            change=summary.change,
-            change_pct=summary.change_pct,
-        )
+        notifier.send_patterns(patterns)
 
         # Re-schedule notify_job with a fresh random interval (15–20 min)
         next_interval = settings.notification_interval_seconds()
@@ -88,8 +83,8 @@ def notify_job(
 
 
 def bootstrap_historical(fetcher: HistoricalFetcher, db: Database) -> None:
-    logger.info("Bootstrapping: fetching last 7 days of silver history …")
-    candles = fetcher.fetch_last_n_days(days=7)
+    logger.info("Bootstrapping: fetching last 100 days of silver history …")
+    candles = fetcher.fetch_last_n_days(days=100)
     if candles:
         inserted = db.bulk_upsert(candles)
         logger.info("Historical bootstrap complete: %d new candles inserted", inserted)
@@ -131,6 +126,7 @@ def main() -> None:
         coalesce=True,
     )
 
+    from datetime import datetime as _dt
     initial_notify_interval = settings.notification_interval_seconds()
     scheduler.add_job(
         notify_job,
@@ -139,6 +135,7 @@ def main() -> None:
         kwargs={"processor": processor, "notifier": notifier, "scheduler": scheduler},
         max_instances=1,
         coalesce=True,
+        next_run_time=_dt.now(IST),
     )
 
     logger.info(
