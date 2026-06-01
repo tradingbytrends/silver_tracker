@@ -17,11 +17,26 @@ class Settings:
     SILVER_TOKEN: str = os.getenv("SILVER_TOKEN", "234230")
     SILVER_EXCHANGE: str = os.getenv("SILVER_EXCHANGE", "MCX")
 
-    # Twilio / WhatsApp
+    # Messaging config: provider = "twilio" or "vonage", type = "sms" or "whatsapp"
+    MSG_PROVIDER: str = os.getenv("MSG_PROVIDER", "vonage")
+    MSG_TYPE: str = os.getenv("MSG_TYPE", "whatsapp")
+
+    # Twilio
     TWILIO_ACCOUNT_SID: str = os.getenv("TWILIO_ACCOUNT_SID", "")
     TWILIO_AUTH_TOKEN: str = os.getenv("TWILIO_AUTH_TOKEN", "")
-    TWILIO_WHATSAPP_FROM: str = os.getenv("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")
-    WHATSAPP_TO: str = os.getenv("WHATSAPP_TO", "")
+    TWILIO_FROM_SMS: str = os.getenv("TWILIO_FROM_SMS", "")
+    TWILIO_FROM_WHATSAPP: str = os.getenv("TWILIO_FROM_WHATSAPP", "whatsapp:+14155238886")
+
+    # Vonage
+    VONAGE_API_KEY: str = os.getenv("VONAGE_API_KEY", "")
+    VONAGE_API_SECRET: str = os.getenv("VONAGE_API_SECRET", "")
+    VONAGE_FROM: str = os.getenv("VONAGE_FROM", "")
+    VONAGE_WHATSAPP_NUMBER: str = os.getenv("VONAGE_WHATSAPP_NUMBER", "")
+
+    # Recipients (plain numbers like +919868644840)
+    NOTIFY_TO: list = [
+        n.strip() for n in os.getenv("NOTIFY_TO", "").split(",") if n.strip()
+    ]
 
     # Scheduling
     NOTIFICATION_INTERVAL_MIN: int = int(os.getenv("NOTIFICATION_INTERVAL_MIN", "15"))

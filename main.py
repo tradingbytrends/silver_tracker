@@ -21,7 +21,7 @@ from logzero import logger, loglevel
 from config.settings import settings
 from src.ingestion.angel_one_client import AngelOneClient
 from src.ingestion.historical_fetcher import HistoricalFetcher
-from src.notifications.whatsapp_notifier import WhatsAppNotifier
+from src.notifications import create_notifier
 from src.processing.price_processor import PriceProcessor
 from src.storage.database import Database
 
@@ -58,7 +58,7 @@ def price_job(
 
 def notify_job(
     processor: PriceProcessor,
-    notifier: WhatsAppNotifier,
+    notifier,
     scheduler: BlockingScheduler,
 ) -> None:
     """Run anchor VWAP pipeline and send pattern alerts via WhatsApp."""
@@ -109,7 +109,7 @@ def main() -> None:
 
     fetcher = HistoricalFetcher(client)
     processor = PriceProcessor(db)
-    notifier = WhatsAppNotifier(db)
+    notifier = create_notifier(db)
 
     # One-time historical backfill
     bootstrap_historical(fetcher, db)

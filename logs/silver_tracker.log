@@ -22,3 +22,8 @@
 2026-04-23 17:46:37,812 [WARNING] Run time of job "price_job (trigger: interval[0:01:00], next run at: 2026-04-23 17:47:22 IST)" was missed by 0:00:14.947003
 2026-04-24 10:25:55,329 [WARNING] Run time of job "price_job (trigger: interval[0:01:00], next run at: 2026-04-24 10:26:22 IST)" was missed by 0:00:32.463272
 2026-04-24 10:25:55,329 [WARNING] Run time of job "notify_job (trigger: interval[0:16:00], next run at: 2026-04-24 10:38:24 IST)" was missed by 0:03:31.134148
+2026-06-01 23:32:29,903 [WARNING] Run time of job "price_job (trigger: interval[0:01:00], next run at: 2026-06-01 23:33:28 IST)" was missed by 0:00:01.456933
+2026-06-01 23:32:29,903 [WARNING] Run time of job "notify_job (trigger: interval[0:15:00], next run at: 2026-06-01 23:41:29 IST)" was missed by 0:06:00.721101
+2026-06-02 00:08:14,583 [WARNING] Http Response Error! Status code: 422; content: '{"title":"Invalid sender","detail":"The `from` parameter is invalid.","instance":"1fd1202f-954a-4ba8-889b-0d67960d340b","type":"https://developer.vonage.com/api-errors/messages#1120"}'; from url: https://api.nexmo.com/v1/messages
+2026-06-02 00:11:30,004 [WARNING] Http Response Error! Status code: 422; content: '{"title":"Invalid sender","detail":"The `from` parameter is invalid.","instance":"d88e5153-cc62-4393-893f-61d4f03c3c0d","type":"https://developer.vonage.com/api-errors/messages#1120"}'; from url: https://api.nexmo.com/v1/messages
+2026-06-02 00:12:35,947 [WARNING] Http Response Error! Status code: 422; content: '{"title":"Invalid sender","detail":"The `from` parameter is invalid.","instance":"51de9c58-8bc9-43ae-9be0-849f677d8448","type":"https://developer.vonage.com/api-errors/messages#1120"}'; from url: https://api.nexmo.com/v1/messages
