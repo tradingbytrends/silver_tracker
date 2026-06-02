@@ -39,6 +39,9 @@ class Settings:
     ]
 
     # Scheduling
+    NOTIFY_SCHEDULE_ENABLED: bool = os.getenv("NOTIFY_SCHEDULE_ENABLED", "true").lower() in ("true", "1", "yes")
+    NOTIFY_START_TIME: str = os.getenv("NOTIFY_START_TIME", "09:00")
+    NOTIFY_END_TIME: str = os.getenv("NOTIFY_END_TIME", "23:30")
     NOTIFICATION_INTERVAL_MIN: int = int(os.getenv("NOTIFICATION_INTERVAL_MIN", "15"))
     NOTIFICATION_INTERVAL_MAX: int = int(os.getenv("NOTIFICATION_INTERVAL_MAX", "20"))
     PRICE_FETCH_INTERVAL: int = int(os.getenv("PRICE_FETCH_INTERVAL", "60"))

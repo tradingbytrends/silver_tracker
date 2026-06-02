@@ -13,6 +13,8 @@ import logging
 import os
 import sys
 
+from datetime import datetime, time
+
 import pytz
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.interval import IntervalTrigger
@@ -56,12 +58,34 @@ def price_job(
         logger.error("price_job error: %s", exc)
 
 
+def _is_within_notify_window() -> bool:
+    """Check if current IST time is within the configured notification window."""
+    if not settings.NOTIFY_SCHEDULE_ENABLED:
+        return True
+    now = datetime.now(IST).time()
+    start = time(*map(int, settings.NOTIFY_START_TIME.split(":")))
+    end = time(*map(int, settings.NOTIFY_END_TIME.split(":")))
+    return start <= now <= end
+
+
+def _seconds_until_start() -> int:
+    """Return seconds until NOTIFY_START_TIME today or tomorrow."""
+    now = datetime.now(IST)
+    start_h, start_m = map(int, settings.NOTIFY_START_TIME.split(":"))
+    start_today = now.replace(hour=start_h, minute=start_m, second=0, microsecond=0)
+    if now >= start_today:
+        # Already past start time today, wait until tomorrow
+        from datetime import timedelta
+        start_today += timedelta(days=1)
+    return int((start_today - now).total_seconds())
+
+
 def notify_job(
     processor: PriceProcessor,
     notifier,
     scheduler: BlockingScheduler,
 ) -> None:
-    """Run anchor VWAP pipeline and send pattern alerts via WhatsApp."""
+    """Run anchor VWAP pipeline and send pattern alerts."""
     logger.info("Run anchor VWAP pipeline")
     try:
         patterns = processor.process()
@@ -102,6 +126,17 @@ def main() -> None:
         logger.error(str(exc))
         sys.exit(1)
 
+    # If schedule is enabled, wait until we're inside the window
+    if settings.NOTIFY_SCHEDULE_ENABLED and not _is_within_notify_window():
+        wait_secs = _seconds_until_start()
+        logger.info(
+            "Outside schedule window (%s to %s IST). Sleeping %d seconds until start...",
+            settings.NOTIFY_START_TIME, settings.NOTIFY_END_TIME, wait_secs,
+        )
+        import time as _time
+        _time.sleep(wait_secs)
+        logger.info("Schedule window reached. Starting up...")
+
     # Initialise layers
     db = Database(settings.DB_PATH)
     client = AngelOneClient()
@@ -126,7 +161,6 @@ def main() -> None:
         coalesce=True,
     )
 
-    from datetime import datetime as _dt
     initial_notify_interval = settings.notification_interval_seconds()
     scheduler.add_job(
         notify_job,
@@ -135,8 +169,19 @@ def main() -> None:
         kwargs={"processor": processor, "notifier": notifier, "scheduler": scheduler},
         max_instances=1,
         coalesce=True,
-        next_run_time=_dt.now(IST),
+        next_run_time=datetime.now(IST),
     )
+
+    # If schedule enabled, add a shutdown job at end time
+    if settings.NOTIFY_SCHEDULE_ENABLED:
+        end_h, end_m = map(int, settings.NOTIFY_END_TIME.split(":"))
+        from apscheduler.triggers.cron import CronTrigger
+        scheduler.add_job(
+            lambda: _shutdown_scheduler(scheduler),
+            trigger=CronTrigger(hour=end_h, minute=end_m, timezone=IST),
+            id="shutdown_job",
+        )
+        logger.info("Scheduler will shut down at %s IST", settings.NOTIFY_END_TIME)
 
     logger.info(
         "Scheduler started — price every %ds, first notification in %ds",
@@ -148,6 +193,11 @@ def main() -> None:
         scheduler.start()
     except (KeyboardInterrupt, SystemExit):
         logger.info("Silver Tracker stopped by user")
+
+
+def _shutdown_scheduler(scheduler: BlockingScheduler) -> None:
+    logger.info("End of schedule window (%s IST). Shutting down.", settings.NOTIFY_END_TIME)
+    scheduler.shutdown(wait=False)
 
 
 if __name__ == "__main__":

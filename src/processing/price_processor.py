@@ -1,5 +1,6 @@
 from typing import Optional
 
+import pytz
 from logzero import logger
 
 from config.settings import settings
@@ -9,6 +10,8 @@ from src.processing.anchor_vwap import (
     detect_patterns,
 )
 from src.storage.database import Database, MinutePrice
+
+IST = pytz.timezone("Asia/Kolkata")
 
 
 class PriceProcessor:
@@ -31,14 +34,19 @@ class PriceProcessor:
             "low": [c.low for c in candles],
             "close": [c.close for c in candles],
             "volume": [c.volume for c in candles],
+            "timestamp": [c.timestamp for c in candles],
         }
         self._log("[Processor] Built candle data — bars=%d", len(data["close"]))
         for i in [-2, -1]:
             if len(data["close"]) >= abs(i):
+                ts_ist = data["timestamp"][i].astimezone(IST) if data["timestamp"][i].tzinfo else pytz.utc.localize(data["timestamp"][i]).astimezone(IST)
                 self._log(
-                    "[Processor]   candle[%d]: high=%.2f, low=%.2f, close=%.2f, volume=%.0f",
-                    i, data["high"][i], data["low"][i], data["close"][i], data["volume"][i],
+                    "[Processor]   candle[%d]: ts=%s IST, high=%.2f, low=%.2f, close=%.2f, volume=%.0f",
+                    i, ts_ist.strftime("%Y-%m-%d %H:%M"), data["high"][i], data["low"][i], data["close"][i], data["volume"][i],
                 )
+        start_ist = data["timestamp"][0].astimezone(IST) if data["timestamp"][0].tzinfo else pytz.utc.localize(data["timestamp"][0]).astimezone(IST)
+        end_ist = data["timestamp"][-1].astimezone(IST) if data["timestamp"][-1].tzinfo else pytz.utc.localize(data["timestamp"][-1]).astimezone(IST)
+        self._log("[Processor] Data range: %s to %s IST", start_ist.strftime("%Y-%m-%d %H:%M"), end_ist.strftime("%Y-%m-%d %H:%M"))
         return data
 
     def process(self, min_bars: int = 1292) -> Optional[dict]:

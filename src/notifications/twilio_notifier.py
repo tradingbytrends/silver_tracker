@@ -38,12 +38,12 @@ class TwilioNotifier:
         lines = ["Silver AVWAP Pattern Alert"]
         if patterns["sale_pattern"]:
             lines.append("\nSALE Pattern Detected")
-            for ma_a, ma_b, val_a, val_b, diff in patterns["sale_pairs"]:
-                lines.append(f"  {ma_a} & {ma_b} converging at Rs{val_a:,.2f} / Rs{val_b:,.2f} (diff {diff}%)")
+            # for ma_a, ma_b, val_a, val_b, diff in patterns["sale_pairs"]:
+            #     lines.append(f"  {ma_a} & {ma_b} converging at Rs{val_a:,.2f} / Rs{val_b:,.2f} (diff {diff}%)")
         if patterns["buy_pattern"]:
             lines.append("\nBUY Pattern Detected")
-            for ma_a, ma_b, val_a, val_b, diff in patterns["buy_pairs"]:
-                lines.append(f"  {ma_a} & {ma_b} converging at Rs{val_a:,.2f} / Rs{val_b:,.2f} (diff {diff}%)")
+            # for ma_a, ma_b, val_a, val_b, diff in patterns["buy_pairs"]:
+            #     lines.append(f"  {ma_a} & {ma_b} converging at Rs{val_a:,.2f} / Rs{val_b:,.2f} (diff {diff}%)")
         if not patterns["sale_pattern"] and not patterns["buy_pattern"]:
             lines.append("No convergence patterns detected.")
         return "\n".join(lines)
@@ -58,9 +58,9 @@ class TwilioNotifier:
         message = self.format_patterns(patterns)
         self._log("[Notifier] Message to send:\n%s", message)
 
-        # if not patterns["sale_pattern"] and not patterns["buy_pattern"]:
-        #     self._log("[Notifier] No convergence patterns — skipping send")
-        #     return False
+        if not patterns["sale_pattern"] and not patterns["buy_pattern"]:
+            self._log("[Notifier] No convergence patterns — skipping send")
+            return False
 
         if not settings.NOTIFY_TO:
             logger.warning("No recipient numbers configured in NOTIFY_TO")
