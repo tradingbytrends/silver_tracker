@@ -83,11 +83,19 @@ def _seconds_until_start() -> int:
 def notify_job(
     processor: PriceProcessor,
     notifier,
+    fetcher: HistoricalFetcher,
+    db: Database,
     scheduler: BlockingScheduler,
 ) -> None:
-    """Run anchor VWAP pipeline and send pattern alerts."""
+    """Fetch latest data, run anchor VWAP pipeline and send pattern alerts."""
     logger.info("Run anchor VWAP pipeline")
     try:
+        # Fetch latest candles before processing to ensure fresh data
+        candle = fetcher.fetch_latest_candle()
+        if candle:
+            db.upsert_minute_price(candle)
+            logger.info("notify_job: refreshed latest candle ts=%s", candle["timestamp"])
+
         patterns = processor.process()
         if patterns is None:
             logger.warning("notify_job: no patterns available yet")
@@ -117,26 +125,7 @@ def bootstrap_historical(fetcher: HistoricalFetcher, db: Database) -> None:
 
 
 def main() -> None:
-    setup_logging()
-    logger.info("=== Silver Tracker starting ===")
-
-    try:
-        settings.validate()
-    except EnvironmentError as exc:
-        logger.error(str(exc))
-        sys.exit(1)
-
-    # If schedule is enabled, wait until we're inside the window
-    if settings.NOTIFY_SCHEDULE_ENABLED and not _is_within_notify_window():
-        wait_secs = _seconds_until_start()
-        logger.info(
-            "Outside schedule window (%s to %s IST). Sleeping %d seconds until start...",
-            settings.NOTIFY_START_TIME, settings.NOTIFY_END_TIME, wait_secs,
-        )
-        import time as _time
-        _time.sleep(wait_secs)
-        logger.info("Schedule window reached. Starting up...")
-
+    """Single schedule-window run. Returns when scheduler shuts down."""
     # Initialise layers
     db = Database(settings.DB_PATH)
     client = AngelOneClient()
@@ -148,6 +137,9 @@ def main() -> None:
 
     # One-time historical backfill
     bootstrap_historical(fetcher, db)
+
+    # Send startup message
+    notifier.send_text("🟢 Silver Tracker service started. Good morning! 🌅")
 
     # Scheduler
     scheduler = BlockingScheduler(timezone=IST)
@@ -166,7 +158,7 @@ def main() -> None:
         notify_job,
         trigger=IntervalTrigger(seconds=initial_notify_interval),
         id="notify_job",
-        kwargs={"processor": processor, "notifier": notifier, "scheduler": scheduler},
+        kwargs={"processor": processor, "notifier": notifier, "fetcher": fetcher, "db": db, "scheduler": scheduler},
         max_instances=1,
         coalesce=True,
         next_run_time=datetime.now(IST),
@@ -177,7 +169,7 @@ def main() -> None:
         end_h, end_m = map(int, settings.NOTIFY_END_TIME.split(":"))
         from apscheduler.triggers.cron import CronTrigger
         scheduler.add_job(
-            lambda: _shutdown_scheduler(scheduler),
+            lambda: _shutdown_scheduler(scheduler, notifier),
             trigger=CronTrigger(hour=end_h, minute=end_m, timezone=IST),
             id="shutdown_job",
         )
@@ -189,16 +181,45 @@ def main() -> None:
         initial_notify_interval,
     )
 
-    try:
-        scheduler.start()
-    except (KeyboardInterrupt, SystemExit):
-        logger.info("Silver Tracker stopped by user")
+    scheduler.start()
 
 
-def _shutdown_scheduler(scheduler: BlockingScheduler) -> None:
-    logger.info("End of schedule window (%s IST). Shutting down.", settings.NOTIFY_END_TIME)
+def _shutdown_scheduler(scheduler: BlockingScheduler, notifier) -> None:
+    logger.info("End of schedule window (%s IST). Shutting down scheduler.", settings.NOTIFY_END_TIME)
+    notifier.send_text("🔴 Silver Tracker service stopped. Goodbye! 👋 See you tomorrow at 9 AM.")
     scheduler.shutdown(wait=False)
 
 
+def run_loop() -> None:
+    """Run main() in a loop so the process survives across schedule windows."""
+    setup_logging()
+    logger.info("=== Silver Tracker starting ===")
+
+    try:
+        settings.validate()
+    except EnvironmentError as exc:
+        logger.error(str(exc))
+        sys.exit(1)
+
+    while True:
+        if not _is_within_notify_window():
+            wait_secs = _seconds_until_start()
+            logger.info(
+                "Outside schedule window (%s to %s IST). Sleeping %d seconds...",
+                settings.NOTIFY_START_TIME, settings.NOTIFY_END_TIME, wait_secs,
+            )
+            import time as _time
+            _time.sleep(wait_secs)
+            logger.info("Schedule window reached. Starting up...")
+
+        try:
+            main()
+        except (KeyboardInterrupt, SystemExit):
+            logger.info("Silver Tracker stopped by user")
+            break
+        except Exception as exc:
+            logger.error("main() exited with error: %s. Restarting loop...", exc)
+
+
 if __name__ == "__main__":
-    main()
+    run_loop()

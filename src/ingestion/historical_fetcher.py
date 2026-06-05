@@ -77,7 +77,7 @@ class HistoricalFetcher:
         return all_candles
 
     def fetch_latest_candle(self) -> dict | None:
-        """Fetch the most recent completed 15-minute candle (not the in-progress one)."""
+        """Fetch the most recent candle (including in-progress)."""
         now_ist = datetime.now(IST)
         from_dt = now_ist - timedelta(minutes=35)
         try:
@@ -88,10 +88,7 @@ class HistoricalFetcher:
                 from_date=from_dt.strftime(DATE_FMT),
                 to_date=now_ist.strftime(DATE_FMT),
             )
-            if raw and len(raw) >= 2:
-                # Return second-to-last (completed) candle
-                return _parse_candle(raw[-2])
-            elif raw:
+            if raw:
                 return _parse_candle(raw[-1])
         except Exception as exc:
             logger.error("Failed to fetch latest candle: %s", exc)

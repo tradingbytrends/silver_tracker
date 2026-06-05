@@ -48,6 +48,26 @@ class TwilioNotifier:
             lines.append("No convergence patterns detected.")
         return "\n".join(lines)
 
+    def send_text(self, text: str) -> bool:
+        """Send a plain text message to all recipients."""
+        if not self._client:
+            logger.warning("Notification skipped — Twilio credentials not configured")
+            return False
+        if not settings.NOTIFY_TO:
+            logger.warning("No recipient numbers configured in NOTIFY_TO")
+            return False
+        for recipient in settings.NOTIFY_TO:
+            try:
+                self._client.messages.create(
+                    body=text,
+                    from_=self._get_from(),
+                    to=self._format_recipient(recipient),
+                )
+                logger.info("Sent text to %s", recipient)
+            except Exception as exc:
+                logger.error("Send text to %s failed: %s", recipient, exc)
+        return True
+
     def send_patterns(self, patterns: dict) -> bool:
         self._log("[Notifier] Received patterns — sale=%s, buy=%s", patterns["sale_pattern"], patterns["buy_pattern"])
 

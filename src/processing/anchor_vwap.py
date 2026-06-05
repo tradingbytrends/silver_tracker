@@ -176,11 +176,15 @@ def compute_anchor_vwap(data: dict, lengths: list = None) -> dict:
     """
     if lengths is None:
         lengths = [17, 72, 305, 1292]
-
+       
     high   = data["high"]
     low    = data["low"]
     close  = data["close"]
     volume = data["volume"]
+
+    print(f"[anchor_vwap] Last 2 candles:")
+    print(f"  [-2]: high={high[-2]}, low={low[-2]}, close={close[-2]}, volume={volume[-2]}")
+    print(f"  [-1]: high={high[-1]}, low={low[-1]}, close={close[-1]}, volume={volume[-1]}")
   
     hlc3   = [(h + l + c) / 3 for h, l, c in zip(high, low, close)]
 
@@ -308,14 +312,16 @@ def apply_visibility(data: dict, result: dict, lengths: list = None) -> dict:
     return out
 
 
-def detect_patterns(visible_result: dict, variance_pct: float = 0.02, lengths: list = None) -> dict:
+def detect_patterns(visible_result: dict, close: list, variance_pct: float = 0.03, lengths: list = None) -> dict:
     """
     Detect sale/buy patterns when any two visible AVWAP levels converge.
 
     Sale pattern: any two of ma1_top_high, ma2_top_high, ma3_top_high, ma4_top_high
-                  are within variance_pct of each other (last bar, non-zero).
+                  are within variance_pct of each other (last bar, non-zero)
+                  AND both matching points are above last trading price.
     Buy pattern:  any two of ma1_bot_low, ma2_bot_low, ma3_bot_low, ma4_bot_low
-                  are within variance_pct of each other (last bar, non-zero).
+                  are within variance_pct of each other (last bar, non-zero)
+                  AND both matching points are below last trading price.
 
     Parameters
     ----------
@@ -335,6 +341,7 @@ def detect_patterns(visible_result: dict, variance_pct: float = 0.02, lengths: l
         lengths = [17, 72, 305, 1292]
 
     n_levels = len(lengths)
+    last_close = close[-1]
 
     # Get last bar values, skip zeros (not visible)
     top_values = []
@@ -354,6 +361,8 @@ def detect_patterns(visible_result: dict, variance_pct: float = 0.02, lengths: l
             name_b, val_b = top_values[j]
             if val_a == 0 or val_b == 0:
                 continue
+            if val_a <= last_close or val_b <= last_close:
+                continue
             avg = (val_a + val_b) / 2
             diff_pct = abs(val_a - val_b) / avg * 100
             if diff_pct <= variance_pct:
@@ -365,6 +374,8 @@ def detect_patterns(visible_result: dict, variance_pct: float = 0.02, lengths: l
             name_a, val_a = bot_values[i]
             name_b, val_b = bot_values[j]
             if val_a == 0 or val_b == 0:
+                continue
+            if val_a >= last_close or val_b >= last_close:
                 continue
             avg = (val_a + val_b) / 2
             diff_pct = abs(val_a - val_b) / avg * 100

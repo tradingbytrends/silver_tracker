@@ -70,9 +70,10 @@ class PriceProcessor:
 
         self._log("[Processor] Running compute_anchor_vwap …")
         result = compute_anchor_vwap(data)
-        self._log("[Processor] compute_anchor_vwap complete:")
-        # for key, val in result.items():
-        #     self._log("[Processor]   %s: last_value=%s", key, val[-1] if val else None)
+        # self._log("[Processor] compute_anchor_vwap complete — series length=%d", len(result["ma1_top_high"]))
+        # self._log("[Processor]   input bars=%d, result last index=%d", len(data["close"]), len(result["ma1_top_high"]) - 1)
+        # self._log("[Processor]   ma1_highbars[-1]=%s, ma1_top_high[-1]=%s", result["ma1_highbars"][-1], result["ma1_top_high"][-1])
+        # self._log("[Processor]   ma1_highbars[-2]=%s, ma1_top_high[-2]=%s", result["ma1_highbars"][-2], result["ma1_top_high"][-2])
 
         self._log("[Processor] Running apply_visibility …")
         visible_result = apply_visibility(data, result)
@@ -82,7 +83,7 @@ class PriceProcessor:
             self._log("[Processor]   %s: last_value=%s", key, val[-1] if val else None)
 
         self._log("[Processor] Running detect_patterns …")
-        patterns = detect_patterns(visible_result)
+        patterns = detect_patterns(visible_result, data["close"])
         self._log(
             "[Processor] detect_patterns complete — sale_pattern=%s, buy_pattern=%s, sale_pairs=%d, buy_pairs=%d",
             patterns["sale_pattern"], patterns["buy_pattern"],
