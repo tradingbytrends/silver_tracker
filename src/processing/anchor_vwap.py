@@ -14,11 +14,12 @@ import pandas as pd
 
 # ── pandas-based helpers (tradingtrend.py style) ─────────────────────────────
 
-def _calc_anchored_vwap(df: pd.DataFrame, src_col: str, length_from_anchor) -> float:
-    """Scalar anchored VWAP from anchor bar to current bar."""
-    if pd.isna(length_from_anchor) or length_from_anchor < 1:
+def _calc_anchored_vwap(df: pd.DataFrame, src_col: str, bars_back) -> float:
+    """Scalar anchored VWAP. bars_back = offset to anchor (Pine's highestbars*-1).
+    Pine's getVwap uses 'length' bars from current bar back, NOT including anchor."""
+    if pd.isna(bars_back) or bars_back < 1:
         return math.nan
-    data_slice = df.iloc[-int(length_from_anchor):]
+    data_slice = df.iloc[-int(bars_back):]
     uvol = data_slice["volume"].sum()
     if uvol == 0:
         return math.nan
@@ -109,14 +110,21 @@ def lowestbars(low: list, length: int) -> list:
 
 
 def _get_vwap_series(src: list, vol: list, offsets: list) -> list:
-    """Anchored VWAP full series. offsets[i] = bars-back to anchor at bar i."""
+    """Anchored VWAP full series. offsets[i] = bars-back to anchor at bar i.
+    
+    Pine's getVwap(src, length, vol) includes current bar + (length-1) bars back,
+    where length = highestbars * -1 (the offset). So total window = offset bars,
+    NOT including the anchor bar itself.
+    """
     n = len(src)
     result = [math.nan] * n
     for i in range(n):
         offset = offsets[i]
         if math.isnan(offset):
             continue
-        length = int(offset) + 1
+        length = int(offset)
+        if length < 1:
+            continue
         start = i - length + 1
         if start < 0:
             continue
