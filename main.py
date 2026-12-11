@@ -139,7 +139,7 @@ def main() -> None:
     bootstrap_historical(fetcher, db)
 
     # Send startup message
-   # notifier.send_text("🟢 Silver Tracker service started. Good morning! 🌅")
+    #notifier.send_text("🟢 Silver Tracker service started. Good morning! 🌅")
 
     # Scheduler
     scheduler = BlockingScheduler(timezone=IST)

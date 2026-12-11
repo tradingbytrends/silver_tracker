@@ -7,8 +7,8 @@ from config.settings import settings
 from src.processing.anchor_vwap import (
     apply_visibility,
     compute_anchor_vwap,
-    detect_patterns,
 )
+from src.processing.patterns import detect_patterns
 from src.storage.database import Database, MinutePrice
 
 IST = pytz.timezone("Asia/Kolkata")
